@@ -2,7 +2,7 @@
 from pathlib import Path
 import joblib, numpy as np, pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
@@ -38,6 +38,8 @@ ABOUT = {
     "U2R": ("User-to-root: a local user trying to gain admin rights.",
             "Isolate the host and review privileged activity."),
 }
+ABOUT["Unusual"] = ("Unlike typical normal traffic, though it matches no known attack well.",
+                    "Review manually; it may be harmless or a new kind of attack.")
 MEANING = {
     "count": "connections to the same host in the last 2 s",
     "srv_count": "connections to the same service in the last 2 s",
@@ -85,6 +87,9 @@ def train():
     ]).fit(tr[COLS], tr.family)
     normal = tr[tr.family == "Normal"]
     baseline = {c: normal[c].mode()[0] if c in CAT else normal[c].median() for c in COLS}
+    seen = model.named_steps["enc"].transform(normal[COLS])
+    model.iso = IsolationForest(n_estimators=200, random_state=0).fit(seen)
+    model.iso_cut = np.quantile(-model.iso.score_samples(seen), 0.99)
     joblib.dump((model, baseline), HERE / "model.joblib", compress=3)
     return model, baseline
 
@@ -95,10 +100,16 @@ def predict(model, X, threshold=0.2):
     n = list(classes).index("Normal")
     risk = 1 - p[:, n]
     attacks = p.copy(); attacks[:, n] = -1
-    return np.where(risk >= threshold, classes[attacks.argmax(1)], "Normal"), risk
+    pred = np.where(risk >= threshold, classes[attacks.argmax(1)], "Normal").astype(object)
+    if hasattr(model, "iso"):
+        score = -model.iso.score_samples(model.named_steps["enc"].transform(X[COLS]))
+        pred[(pred == "Normal") & (score > model.iso_cut)] = "Unusual"
+    return pred, risk
 
 def explain(model, baseline, row, family, top=4):
     """Swap one feature at a time for its typical normal value; see how far the class score falls."""
+    if family not in model.classes_:
+        return []
     changed = [c for c in COLS if row[c] != baseline[c]]
     trials = pd.DataFrame([row[COLS].to_dict()] * (len(changed) + 1))
     for i, c in enumerate(changed, 1):

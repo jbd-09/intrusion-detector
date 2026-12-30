@@ -21,3 +21,8 @@
 - Does an explanation prove cause? No. It shows what influenced the model.
 - Does it work on live traffic? No. It needs feature extraction from packets
   and retraining on newer data.
+
+## Anomaly detector (added)
+- An Isolation Forest learns normal traffic and marks outliers as "Unusual".
+- At threshold 0.2: attacks flagged 77.6% (was 77.2%), false alarms 4.5% (was 4.3%).
+- These replace the earlier figures. The gain is small.
