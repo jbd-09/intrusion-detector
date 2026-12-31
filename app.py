@@ -54,3 +54,5 @@ else:
 st.write(f"**Suggested next step:** {action}")
 if "label" in row:
     st.caption(f"True label in the dataset (demo only): {row['label']}")
+
+st.download_button("Download alerts (CSV)", alerts.to_csv(index=False), "alerts.csv")
